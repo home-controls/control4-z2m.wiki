@@ -108,11 +108,38 @@ requests in the 17 days were in five runs:
 | 12-10 12:11-16:37 | 25 | from an APD120 to Hue bulbs; 4.5 hours, then a keypad |
 | 12-14 19:13 | 1 | from a keypad to an APD120 |
 
-90 of the 101 came while the parent was a Hue bulb or the Third Reality plug. The other 11, each run's first re-join
-away from a Control4 parent, are not explained yet. The November pattern below, a re-join about 9 s after a wake's
-frames are delivered, may be the same thing.
+90 of the 101 came while the parent was a Hue bulb or the Third Reality plug. The other 11 were re-joins away from
+a Control4 parent that was answering (next section).
 
 What the extension could do about it is open: the read goes to the parent, so the coordinator never sees it.
+
+### What starts a run (#95)
+
+The 11 re-joins away from a Control4 parent are of two kinds.
+
+**8 of them (12-04 18:50, and seven on 12-06 from 21:57 to 22:00): the coordinator couldn't be reached.** The remote
+sent its check-in, or its read of `0x000C` / `0x0001`, to the coordinator again every 0.6 s for 10-25 s, got no APS
+acknowledgement, and re-joined. Its parent answered it throughout. Each time the network was flooded: in the minute
+before, the sniffer heard 2,600 and 7,136 frames (about 1,000 is usual) and the coordinator sent a third of its
+usual frames or fewer. The flood was route requests (NWK command 01, broadcast) and broadcasts on cluster 0xFCC0 from
+four Aqara lights (lumi.light.agl005), and on 12-06 about 1,800 route errors a minute to the coordinator as well.
+On 12-06 the floods came back every few minutes until Zigbee2MQTT was restarted at 22:11.
+
+**3 of them (12-08 07:58, 12-10 12:11, 12-14 19:13): right after a check-in that worked.** The coordinator answered
+the read of `0x000C` / `0x0001`, and 0.2-0.5 s later the remote sent its rejoin request. That's 3 of 2,187 answered
+check-ins in the 17 days. None of the leads fits them:
+- No identity read had gone unanswered before them.
+- No wake came before them: each was a check-in.
+- The remote's signal at the sniffer was in its usual range (-75 to -85 dBm, where most of its check-ins sit).
+- The screen refresh the extension sends after the read isn't it either: two of the three re-joins came before its
+  first frame.
+
+So they look like the remote's own choice of a better parent, which the sniffer can't see. Two of the three landed
+on a Hue bulb and started the long runs above.
+
+A side finding: the extension refreshes the screen (clock, room and source, text colour) after every read of
+`0x000C` / `0x0001`. It was written for a read that comes at a wake or after a re-join. Since the read also comes
+with every check-in, that refresh went out after 2,175 of the 2,184 check-ins, every 10.6 minutes.
 
 ### November: one re-join in about ten wakes
 
@@ -252,7 +279,6 @@ remote that has just joined needs.
   following the backlight setting (14 at full, 0 at lowest; the first byte is unknown); `c4.zr.bt` = `00`
   (unknown); `c4.zr.loc` = `"en_US"`. Unknown `c4.zr` names answer `e00`, unknown `c4.sy` names `n01`. The
   3-letter names were not swept.
-- Why the remote leaves a Control4 parent that answers it, which starts each run of re-joins (Re-joins, above), and
-  whether anything can keep it off routers that don't answer the identity read. The answer to `0x000C` / `0x0001`
-  isn't it: the identity, unsupported, and the channel with 600 all left the re-joins. The sniffer can't see how
-  the remote rates its parent's signal.
+- Whether anything can keep the remote off routers that don't answer its identity read (Re-joins, above). Its runs
+  of re-joins start when the network is flooded or, rarely, by its own choice of parent; the answer to `0x000C` /
+  `0x0001` doesn't matter.

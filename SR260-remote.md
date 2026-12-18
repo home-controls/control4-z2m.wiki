@@ -50,15 +50,71 @@ sign that the remote re-joined or lost its screen: anything that treats it as "t
 refreshes the screen a second time on most wakes. That is what review of pull request #4 found; a fix treats such
 a read within about a minute of a wake as part of that wake.
 
-The identity itself (attributes 8, 9 and 0x0a) the remote reads from routers around it (keypads, even Hue bulbs),
-never from the coordinator, in two days of captures (2026-11-27 and 28).
+It makes the same read with every check-in too. The check-in (a 0xC25D cluster 1 report to the coordinator) comes
+about every 10.6 minutes whether or not the remote is picked up: about 136 a day in December 2026, each followed by
+the read.
+
+The identity itself (attributes 8, 9 and 0x0a) the remote reads from **its parent**, never from the coordinator.
+Only a Control4 router answers it (Re-joins, below).
 
 Up to 0.4.1 the extension answered the coordinator read with the identity, whatever was asked. Zigbee2MQTT's own
-SR260 support says that makes it re-join over and over. Since 0.4.2 (#55) the extension answers attributes 8-10
-with the identity and anything else as unsupported (`0x86`), as Zigbee2MQTT does. That answer is right, but it
-doesn't stop the re-joins (next section).
+SR260 support says that makes it re-join over and over. 0.4.2 (#55) answered attributes 8-10 with the identity and
+anything else as unsupported (`0x86`), as Zigbee2MQTT does. Since 0.4.3 (#77) it answers `0x000C` with the channel
+(uint8) and `0x0001` with 600 (uint16), the values the remote's own status report carries. In 17 days of captures
+(2026-12-01 to 17) every one of about 2,300 reads got that answer. None of the three answers stops the re-joins
+(next section).
 
 ## Re-joins
+
+### The cause: a parent that doesn't answer the identity read
+
+Measured with the sniffer from 2026-12-01 to 17 (17 days, 0.5.0, local time UTC-7). After each check-in the remote
+reads the controller identity (0xC25D cluster 1, attributes `0x0008`-`0x000A`) from its parent. A Control4 router
+answers it; any other router only acknowledges the frame. The remote then asks again about every 68 s, and after
+about ten unanswered tries (about 11 minutes) it re-joins through another router, often one just like the last.
+
+| Parent | Identity reads | Answered |
+|---|---|---|
+| Control4 (2 KC120277 keypads, an APD120) | 2,065 | 2,051 (99 %) |
+| Other (4 Hue LTA010 bulbs, a Third Reality plug) | 910 | 0 |
+
+One cycle on a Hue bulb, 2026-12-08:
+
+```
+08:00:26  remote  poll its parent (a Hue bulb), read 0x0008-0x000A    APS-acknowledged, no answer
+08:01:34  remote  the same again                                       no answer
+  ...     every 68 s, 9 times in all
+08:09:35  remote  NWK rejoin request to another Hue bulb               accepted at once
+          remote  device announce; the next read goes to the new parent, which doesn't answer either
+```
+
+On a Control4 parent the same check-in takes a tenth of a second and the remote goes back to sleep:
+
+```
+remote  check-in report to the coordinator
+remote  read 0x0008-0x000A from its parent (a KC120277)    answered at once
+remote  read 0x000C / 0x0001 from the coordinator          answered 25 / 600
+```
+
+So the re-joins come in runs. Each run starts with one re-join away from a Control4 parent. If that lands on a
+router that isn't Control4, the remote re-joins at every check-in until it lands on one that is. All 101 rejoin
+requests in the 17 days were in five runs:
+
+| Run | Rejoin requests | How it went |
+|---|---|---|
+| 12-04 18:50-19:02 | 2 | from a keypad, back to Control4 (an APD120) 12 minutes later |
+| 12-06 21:57-23:06 | 8 | six in 3 minutes between Control4 routers, then a Hue bulb, back to a keypad after an hour |
+| 12-08 07:58-20:10 | 65 | from a keypad to Hue bulbs; one every check-in for 12 hours, then an APD120 |
+| 12-10 12:11-16:37 | 25 | from an APD120 to Hue bulbs; 4.5 hours, then a keypad |
+| 12-14 19:13 | 1 | from a keypad to an APD120 |
+
+90 of the 101 came while the parent was a Hue bulb or the Third Reality plug. The other 11, each run's first re-join
+away from a Control4 parent, are not explained yet. The November pattern below, a re-join about 9 s after a wake's
+frames are delivered, may be the same thing.
+
+What the extension could do about it is open: the read goes to the parent, so the coordinator never sees it.
+
+### November: one re-join in about ten wakes
 
 The remote re-joins the network about once every ten wakes. Measured with the sniffer on 2026-11-27 and 28 (local
 time, UTC-7): 37.6 hours with the identity answer, then 10.2 hours with the unsupported answer from 13:36 on the
@@ -196,6 +252,7 @@ remote that has just joined needs.
   following the backlight setting (14 at full, 0 at lowest; the first byte is unknown); `c4.zr.bt` = `00`
   (unknown); `c4.zr.loc` = `"en_US"`. Unknown `c4.zr` names answer `e00`, unknown `c4.sy` names `n01`. The
   3-letter names were not swept.
-- Why the remote re-joins about once in ten wakes. Answering `0x000C` and `0x0001` as unsupported doesn't stop it
-  (Re-joins, above). Still to try: answering them with the channel and a timer (600), and what it scans for: the
-  sniffer can't see how the remote rates its parent's signal.
+- Why the remote leaves a Control4 parent that answers it, which starts each run of re-joins (Re-joins, above), and
+  whether anything can keep it off routers that don't answer the identity read. The answer to `0x000C` / `0x0001`
+  isn't it: the identity, unsupported, and the channel with 600 all left the re-joins. The sniffer can't see how
+  the remote rates its parent's signal.
